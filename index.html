@@ -17,8 +17,10 @@
   h1 { margin:0; font-size:1.6rem; font-weight:600; letter-spacing:.04em; }
   header p { margin:4px 0 0; color:var(--sub); font-size:.9rem; }
   main { max-width:1400px; margin:0 auto; padding:0 20px 60px; }
-  #grid { columns:3 280px; column-gap:10px; }
-  #grid img { width:100%; display:block; margin:0 0 10px; cursor:zoom-in; background:var(--line); }
+  #grid { columns:3 280px; column-gap:14px; }
+  #grid figure { margin:0 0 18px; break-inside:avoid; }
+  #grid img { width:100%; display:block; cursor:zoom-in; background:var(--line); }
+  #grid figcaption { font-size:.85rem; color:var(--sub); margin-top:4px; }
   #empty { color:var(--sub); padding:40px 0; }
   footer { max-width:1400px; margin:0 auto; padding:0 20px 40px; }
   button { font:inherit; color:var(--fg); background:none; border:1px solid var(--line);
@@ -26,21 +28,25 @@
   button.primary { background:var(--accent); border-color:var(--accent); color:var(--bg); }
   button:disabled { opacity:.5; cursor:default; }
   button:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  #admin { display:none; border:1px solid var(--line); padding:20px; margin-top:16px; max-width:560px; }
+  #admin { display:none; border:1px solid var(--line); padding:20px; margin-top:16px; max-width:640px; }
+  #admin h2 { font-size:1rem; margin:24px 0 4px; font-weight:600; }
   #admin label { display:block; font-size:.85rem; color:var(--sub); margin-top:12px; }
   #admin input[type=text], #admin input[type=password] { width:100%; padding:8px; font:inherit;
     color:var(--fg); background:transparent; border:1px solid var(--line); border-radius:4px; }
   #admin .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
+  .item { display:flex; gap:10px; align-items:center; margin-top:10px; }
+  .item img { width:56px; height:56px; object-fit:cover; flex:none; background:var(--line); }
   #log { margin-top:14px; font-size:.85rem; white-space:pre-wrap; min-height:1.5em; }
-  #lb { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none;
-    align-items:center; justify-content:center; z-index:10; cursor:zoom-out; }
-  #lb img { max-width:96vw; max-height:96vh; }
+  #lb { position:fixed; inset:0; background:rgba(0,0,0,.92); display:none; flex-direction:column;
+    align-items:center; justify-content:center; z-index:10; cursor:zoom-out; gap:10px; }
+  #lb img { max-width:96vw; max-height:90vh; }
+  #lb div { color:#ddd; font-size:.95rem; padding:0 16px; text-align:center; }
 </style>
 </head>
 <body>
 <header>
   <h1>Photos</h1>
-  <p>リンクを知っている人だけに公開しています</p>
+  <p>いいよこいよ</p>
 </header>
 
 <main>
@@ -49,28 +55,35 @@
 </main>
 
 <footer>
-  <button id="toggle">管理</button>
+  <button id="toggle">危険絶対触るな！！管理者画面！！いじるな！！</button>
   <div id="admin">
-    <label>ユーザー名<input id="owner" type="text" autocomplete="off"></label>
-    <label>リポジトリ名<input id="repo" type="text" autocomplete="off"></label>
-    <label>ブランチ<input id="branch" type="text" value="main" autocomplete="off"></label>
-    <label>アクセストークン(この端末のブラウザにだけ保存されます)
+    <labeluser_name<input id="owner" type="text" autocomplete="off"></label>
+    <label>repository_name<input id="repo" type="text" autocomplete="off"></label>
+    <label>branch<input id="branch" type="text" value="main" autocomplete="off"></label>
+    <label>access_token
       <input id="token" type="password" autocomplete="off"></label>
-    <label>写真を選ぶ(複数可)<input id="files" type="file" accept="image/*" multiple></label>
-    <div class="row">
-      <button id="save">設定を保存</button>
-      <button id="upload" class="primary">選んだ写真をアップロード</button>
-    </div>
+    <div class="row"><button id="save">設定を保存</button></div>
+
+    <h2>add_photos</h2>
+    <label>choose_photos<input id="files" type="file" accept="image/*" multiple></label>
+    <div id="pending"></div>
+    <div class="row"><button id="upload" class="primary">アップロード</button></div>
+
+    <h2>edit_caption_text</h2>
+    <div id="existing"></div>
+    <div class="row"><button id="saveCaps"update_caption_text</button></div>
+
     <div id="log"></div>
   </div>
 </footer>
 
-<div id="lb"><img alt=""></div>
+<div id="lb"><img alt=""><div></div></div>
 
 <script>
 const $ = id => document.getElementById(id);
-const MAX_SIZE = 2400;   // 長辺の最大px(縮小時に位置情報などのメタデータも消えます)
-const QUALITY = 0.85;
+const MAX_PIXELS = 3000000;  // 画素数の上限(約3MP、FHD画面向け)。これより小さい写真は拡大しません
+const QUALITY = 0.9;
+let current = [];
 
 // ---------- ギャラリー表示 ----------
 async function loadGallery() {
@@ -79,25 +92,38 @@ async function loadGallery() {
     const r = await fetch('photos.json?t=' + Date.now(), { cache: 'no-store' });
     if (r.ok) list = await r.json();
   } catch (e) {}
+  current = list;
   const grid = $('grid');
   grid.innerHTML = '';
   list.slice().reverse().forEach(p => {
+    const fig = document.createElement('figure');
     const img = document.createElement('img');
     img.src = 'photos/' + p.file;
     img.loading = 'lazy';
-    img.alt = '';
-    img.onclick = () => { $('lb').querySelector('img').src = img.src; $('lb').style.display = 'flex'; };
-    grid.appendChild(img);
+    img.alt = p.caption || '';
+    img.onclick = () => openLb(img.src, p.caption || '');
+    fig.appendChild(img);
+    if (p.caption) {
+      const cap = document.createElement('figcaption');
+      cap.textContent = p.caption;
+      fig.appendChild(cap);
+    }
+    grid.appendChild(fig);
   });
   $('empty').hidden = list.length > 0;
+  renderExisting();
+}
+function openLb(src, caption) {
+  $('lb').querySelector('img').src = src;
+  $('lb').querySelector('div').textContent = caption;
+  $('lb').style.display = 'flex';
 }
 $('lb').onclick = () => { $('lb').style.display = 'none'; };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('lb').style.display = 'none'; });
 
-// ---------- 管理(アップロード) ----------
+// ---------- 管理 ----------
 const KEYS = ['owner', 'repo', 'branch', 'token'];
 function loadSettings() {
-  // 公開URL(ユーザー名.github.io/リポジトリ名/)から自動入力
   const host = location.hostname.match(/^(.+)\.github\.io$/);
   const path = location.pathname.split('/')[1];
   if (host) $('owner').value = host[1];
@@ -111,71 +137,142 @@ $('toggle').onclick = () => {
   a.style.display = a.style.display === 'block' ? 'none' : 'block';
 };
 $('save').onclick = () => {
-  try { KEYS.forEach(k => localStorage.setItem('pf_' + k, $(k).value.trim())); log('保存しました'); }
-  catch (e) { log('この環境では保存できません'); }
+  try { KEYS.forEach(k => localStorage.setItem('pf_' + k, $(k).value.trim())); log('saved'); }
+  catch (e) { log('couldnt_save'); }
 };
 function log(msg) { $('log').textContent = msg; }
-
-async function shrink(file) {
-  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const s = Math.min(1, MAX_SIZE / Math.max(bmp.width, bmp.height));
-  const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * s);
-  c.height = Math.round(bmp.height * s);
-  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-  return c.toDataURL('image/jpeg', QUALITY).split(',')[1];
-}
-
-async function gh(path, opts = {}) {
-  const { owner, repo, token } = cfg();
-  const r = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${path}`, {
-    ...opts,
-    headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json',
-               'Content-Type': 'application/json' }
-  });
-  return r;
-}
 function cfg() {
   return { owner: $('owner').value.trim(), repo: $('repo').value.trim(),
            branch: $('branch').value.trim() || 'main', token: $('token').value.trim() };
 }
+function gh(path, opts = {}) {
+  const c = cfg();
+  return fetch(`https://api.github.com/repos/${c.owner}/${c.repo}/contents/${path}`, {
+    ...opts,
+    headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/vnd.github+json',
+               'Content-Type': 'application/json' }
+  });
+}
+function needSettings() {
+  const c = cfg();
+  if (!c.owner || !c.repo || !c.token) { log('enter_username_and_repositoryname_and_token'); return true; }
+  return false;
+}
+
+// 選んだ写真ごとの一言入力欄
+$('files').onchange = () => {
+  const box = $('pending');
+  box.innerHTML = '';
+  [...$('files').files].forEach(f => {
+    const row = document.createElement('div');
+    row.className = 'item';
+    const im = document.createElement('img');
+    im.src = URL.createObjectURL(f);
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.placeholder = '一言(空でもOK)'; inp.maxLength = 120;
+    row.append(im, inp);
+    box.appendChild(row);
+  });
+};
+
+// 追加済みの写真の一言編集欄
+function renderExisting() {
+  const box = $('existing');
+  box.innerHTML = '';
+  current.slice().reverse().forEach(p => {
+    const row = document.createElement('div');
+    row.className = 'item';
+    const im = document.createElement('img');
+    im.src = 'photos/' + p.file; im.loading = 'lazy'; im.alt = '';
+    const inp = document.createElement('input');
+    inp.type = 'text'; inp.value = p.caption || ''; inp.maxLength = 120;
+    inp.dataset.file = p.file;
+    row.append(im, inp);
+    box.appendChild(row);
+  });
+}
+
+async function shrink(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const s = Math.min(1, Math.sqrt(MAX_PIXELS / (bmp.width * bmp.height)));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * s);
+  c.height = Math.round(bmp.height * s);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', QUALITY);
+  if (url.length < 100) throw new Error('please_try_on_PC_browser');
+  return url.split(',')[1];
+}
+
+// photos.jsonを最新の状態で読み、変更して書き戻す
+async function updateList(mutator) {
+  const c = cfg();
+  let list = [], sha;
+  const cur = await gh('photos.json?ref=' + encodeURIComponent(c.branch));
+  if (cur.ok) {
+    const j = await cur.json();
+    sha = j.sha;
+    list = JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\n/g, '')))));
+  }
+  list = mutator(list);
+  const body = { message: 'Update photos.json', branch: c.branch,
+    content: btoa(unescape(encodeURIComponent(JSON.stringify(list, null, 1)))) };
+  if (sha) body.sha = sha;
+  const put = await gh('photos.json', { method: 'PUT', body: JSON.stringify(body) });
+  if (!put.ok) throw new Error('failed_update_list(' + put.status + ')');
+  return list;
+}
 
 $('upload').onclick = async () => {
   const files = [...$('files').files];
+  if (needSettings()) return;
+  if (!files.length) return log('chooose_photos');
+  const caps = [...$('pending').querySelectorAll('input')].map(i => i.value.trim());
   const c = cfg();
-  if (!c.owner || !c.repo || !c.token) return log('ユーザー名・リポジトリ名・トークンを入力してください');
-  if (!files.length) return log('写真を選んでください');
   $('upload').disabled = true;
   try {
     const added = [];
     for (let i = 0; i < files.length; i++) {
-      log(`アップロード中 ${i + 1} / ${files.length}`);
+      log(`now uploading ${i + 1} / ${files.length}`);
       const name = Date.now() + '-' + i + '.jpg';
       const r = await gh('photos/' + name, { method: 'PUT', body: JSON.stringify({
         message: 'Add ' + name, content: await shrink(files[i]), branch: c.branch }) });
-      if (!r.ok) throw new Error('写真の保存に失敗しました(' + r.status + ')。トークンの権限とリポジトリ名を確認してください');
-      added.push({ file: name });
+      if (!r.ok) throw new Error('failed_saving_photos(' + r.status + ')');
+      const item = { file: name };
+      if (caps[i]) item.caption = caps[i];
+      added.push(item);
     }
-    log('一覧を更新中…');
-    let list = [], sha;
-    const cur = await gh('photos.json?ref=' + encodeURIComponent(c.branch));
-    if (cur.ok) {
-      const j = await cur.json();
-      sha = j.sha;
-      list = JSON.parse(decodeURIComponent(escape(atob(j.content.replace(/\n/g, '')))));
-    }
-    list = list.concat(added);
-    const body = { message: 'Update photos.json', branch: c.branch,
-      content: btoa(unescape(encodeURIComponent(JSON.stringify(list, null, 1)))) };
-    if (sha) body.sha = sha;
-    const put = await gh('photos.json', { method: 'PUT', body: JSON.stringify(body) });
-    if (!put.ok) throw new Error('一覧の更新に失敗しました(' + put.status + ')');
-    log(`${added.length}枚をアップロードしました。反映まで1〜2分かかります。時間をおいて再読み込みしてください。`);
+    log('now_updating_list');
+    current = await updateList(l => l.concat(added));
+    renderExisting();
+    log(`${added.length}photos_could_uploaded`);
     $('files').value = '';
+    $('pending').innerHTML = '';
   } catch (e) {
     log(e.message);
   } finally {
     $('upload').disabled = false;
+  }
+};
+
+$('saveCaps').onclick = async () => {
+  if (needSettings()) return;
+  const caps = {};
+  $('existing').querySelectorAll('input').forEach(i => { caps[i.dataset.file] = i.value.trim(); });
+  $('saveCaps').disabled = true;
+  try {
+    log('更新中…');
+    current = await updateList(l => l.map(p => {
+      if (!(p.file in caps)) return p;
+      const q = { file: p.file };
+      if (caps[p.file]) q.caption = caps[p.file];
+      return q;
+    }));
+    log('updated_caption_text');
+  } catch (e) {
+    log(e.message);
+  } finally {
+    $('saveCaps').disabled = false;
   }
 };
 
